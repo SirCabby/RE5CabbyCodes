@@ -187,8 +187,14 @@ word left alone 1, a file call before the format crashes the test, nothing put b
 `env()` without its FNCLEX passes on this CPU - masking every exception already drops the pending one).
 `tests/test_adopt.cpp` (2026-11-05) builds `adopt.cpp` with RE5CC_ADOPT set (the Windows path) over message-only
 windows: one of the game's class, `MTFramework`, is the game's; one of RE4's class (`RE4HDWnd`, which the file held until
-that day, so no device was adopted on Windows and the panel never drew there), one of a tool's and none are not - 6
-checks, all passing (the old class name fails 2). `tests/test_menus.cpp` builds `menus.cpp` over a made-up game (sBioMain and its
+that day, so no device was adopted on Windows and the panel never drew there), one of a tool's and none are not (the
+old class name fails 2). Since 2026-12-03 it also checks AsGiven (ReShade's CreateDevice, `docs/engine.md` "Windows"),
+over made-up objects with vtables of 4 slots: an adopted object in an AsGiven is on the vtable it came with, and on
+its copy after; one not adopted, or moved off its copy by another tool before, is left as it is; one another tool
+moves in the call is left on that tool's vtable (logged), and adopted afresh by the next take; nested, the inner
+leaves it and the outer puts the copy back; take() meanwhile makes no second copy; with the table full (64 objects) a
+new object takes a freed entry, never the one lent for a call. 24 checks, all passing on 2026-12-03; without the lent
+entry's two lines in adopt.cpp, 3 fail. `tests/test_menus.cpp` builds `menus.cpp` over a made-up game (sBioMain and its
 cGameSys, sArea with the play flow and later the menus' aDemo - its start, its load by sLoadMan's field - and its
 cDemoStartUp, Item Management's screen and a
 stand-in for its save, cGameInfo's working block and its checkpoint copy, cSystemInfo and its copy at the real
@@ -295,14 +301,15 @@ d3d9.dll, as ReShade's does) goes into a folder of its own for each case, under 
   the system's (Wine's: 20 of the 21);
 - the game's Direct3DCreate9 goes on to another mod's d3d9.dll in the folder when one is loaded (and the call reaches
   that mod), else to the one Enigma resolved, else to the system's. Never to an earlier version of the mod, nor to a
-  d3d9.dll that is only a file there;
+  d3d9.dll that is only a file there. The log names that d3d9.dll by its file, and not as ReShade: it lacks ReShade's
+  `ReShadeVersion` export (since 2026-12-03; `tests/test_boot.cpp`'s stand-in has it, and is named);
 - the folder:
   - an earlier version loaded as d3d9.dll: the player is told to delete it;
   - d3d9_orig.dll alone: rename it back;
   - a copy of the mod as d3d9_orig.dll or wmvcore_orig.dll: delete it;
   - d3d9_orig.dll beside a d3d9.dll, and an empty folder, are left alone.
 
-47 checks, all passing on 2026-12-02, run with `WINEDLLOVERRIDES="d3d9,wmvcore=n,b"`, under which any Wine loads a
+47 checks, all passing on 2026-12-02 (48 since 2026-12-03, all passing), run with `WINEDLLOVERRIDES="d3d9,wmvcore=n,b"`, under which any Wine loads a
 folder's DLL as the file it is (its header). Seven broken builds, and the checks each fails:
 - a stub answering 0: 1;
 - a stub's `ret` without its argument bytes: 1;
@@ -331,6 +338,38 @@ Other Wine setups:
 
 The boot stopped where it should: "the program's sections are not laid out as Enigma's wrapper of the game lays them
 out".
+
+`tests/test_boot.cpp` (2026-12-03) keeps that stand-in game, for ReShade's CreateDevice hook (`docs/engine.md`
+"Windows"; RE6CabbyCodes' players' crash at the start, in the code this mod shares). The exe imports wmvcore.dll
+(WMCreateSyncReader), d3d9.dll and GetProcAddress. It runs beside:
+- a copy of the real build/wmvcore.dll;
+- `tests/fake_d3d9.cpp` as d3d9.dll - a stand-in for ReShade 6.8.0's (RE6's).
+
+The stand-in d3d9.dll does to the IDirect3D9 it hands out what ReShade's does. Its CreateDevice hook keeps the slot's
+address, and in the call finds its original again by the address of slot 16 in the object's vtable of the moment. Under
+it is a made-up Direct3D 9 (no display needed): a device and its implicit swap chain, whose Presents count. It exports
+ReShadeVersion. The exe does what Enigma's loader does: it asks its GetProcAddress import for LdrGetProcedureAddress,
+resolves Direct3DCreate9 with that against the system's d3d9.dll (loaded by its full path), and calls it. It is run
+with `WINEDLLOVERRIDES="d3d9,wmvcore=n,b"`, twice: the Wine way (the classes' vtables hooked) and with `RE5CC_ADOPT=1`,
+the Windows way (the objects adopted). It checks:
+- the exe's GetProcAddress slot points into the mod (the loader hook, from DllMain), which hands over its own
+  LdrGetProcedureAddress; Direct3DCreate9 resolved through that is the mod's;
+- that Direct3DCreate9 goes on to the d3d9.dll in the folder, and the IDirect3D9 comes back;
+- CreateDevice, for a window of the game's class (`MTFramework`), goes through the mod's hook and then the stand-in's,
+  which finds its original. Afterwards the IDirect3D9's CreateDevice is the mod's again: on the mod's copy (Windows),
+  or in the class's vtable, hooked (Wine);
+- a second CreateDevice goes the same way;
+- the device's Present and its implicit swap chain's (through GetSwapChain(0)) go through the mod's hooks to their own;
+- the log: loaded as the wmvcore.dll proxy, forwarding to the system's; the loader hook and LdrGetProcedureAddress
+  handed over; the game's Direct3DCreate9 resolved through it; the program not the game (no discovery); Direct3DCreate9
+  on to the d3d9.dll in the folder, named by its file and ReShade's version; the path taken (adopted, CreateDevice gone
+  on with the IDirect3D9 back on its own vtable - or the classes hooked); the first Presents; no CRASH line;
+- the ini written with every switch.
+
+24 checks a run, all passing on 2026-12-03 both ways. The build before the fix fails 9 the Windows way (CreateDevice
+and all after it, and the new log lines) and 2 the Wine way (the new log lines). Built with `-DFAKE_D3D9_CALL_NULL`,
+the stand-in calls 0 as ReShade does, and the build before crashes as RE6's players' games did: `executing address
+00000000`, the stack the stand-in's hook, the mod's hook, the hook's own address. The fixed build passes there too.
 
 **The dump.** `DumpImage = 1` in the ini makes the mod write `re5dx9.dumped.exe` (the game's five sections as they
 are in memory, raw offsets == RVAs) and `re5dx9.imports.txt` (each import slot's `module!export`) beside the DLL

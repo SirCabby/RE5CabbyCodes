@@ -16,7 +16,10 @@
 // device also answers GetSwapChain(0) itself, with the adopted implicit swap
 // chain: D3D9's GetSwapChain is where the overlay hooks every swap chain it
 // hands out, by whatever that swap chain's vtable holds then - the mod's
-// Present, in the copy.
+// Present, in the copy. The adopted IDirect3D9's CreateDevice calls on with
+// the object back on the vtable it came with (adopt::AsGiven): ReShade's hook
+// there finds its original by the object's vtable, and from the copy found
+// none (RE6CabbyCodes' crash at the start, 2026-12-03, in this same code).
 //
 // The game's first Direct3DCreate9 is also the mod's first moment with the
 // game's code unpacked (Enigma unpacks it after DllMain): boot::unpacked() runs
@@ -384,6 +387,24 @@ HRESULT adopt_device(IDirect3DDevice9* device, HWND hwnd, const D3DPRESENT_PARAM
   return hr;
 }
 
+// The first CreateDevice: where it goes on to (a crash in the call ends the log here).
+void log_create_device(void* to, const adopt::AsGiven& as_given) {
+  static volatile LONG logged = 0;
+  if (InterlockedExchange(&logged, 1)) return;
+  char where[MAX_PATH + 32];
+  re5cc::describe_address(to, where, sizeof(where));
+  if (as_given.back()) {
+    char vt[MAX_PATH + 32];
+    re5cc::describe_address(static_cast<void*>(as_given.orig), vt, sizeof(vt));
+    logf("dx9: the game's CreateDevice (thread %lu) goes on to %s, the IDirect3D9 back on the vtable it came with (%s) "
+         "for the call - a hook there may find its original by it, as ReShade's does",
+         GetCurrentThreadId(), where, vt);
+  } else {
+    logf("dx9: the game's CreateDevice (thread %lu) goes on to %s%s", GetCurrentThreadId(), where,
+         adopt::enabled() ? " (the IDirect3D9 is not on the mod's copy: left on its vtable as it is)" : "");
+  }
+}
+
 HRESULT __stdcall hk_create_device(IDirect3D9* self, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD flags,
                                    D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
   const auto orig = reinterpret_cast<CreateDeviceFn>(
@@ -391,6 +412,11 @@ HRESULT __stdcall hk_create_device(IDirect3D9* self, UINT adapter, D3DDEVTYPE ty
   HRESULT hr;
   {
     adopt::CallingOn on;
+    // The IDirect3D9 on the vtable it came with while the call goes on (adopt.h, AsGiven): a hook in it may find its
+    // original by the object's vtable - ReShade's does, and from the mod's copy it called address 0. The game makes
+    // its device on its main thread, the one that uses the IDirect3D9.
+    adopt::AsGiven as_given(self);
+    log_create_device(reinterpret_cast<void*>(orig), as_given);
     hr = orig(self, adapter, type, focus, flags, pp, out);
   }
   if (FAILED(hr) || !out || !*out) {
@@ -448,7 +474,8 @@ HRESULT __stdcall hk_create_device(IDirect3D9* self, UINT adapter, D3DDEVTYPE ty
 // into d3d9.dll's class vtable on every Direct3DCreate9, over whatever was put
 // there before; a private copy keeps the hook whatever happens to the class.
 // The copy's CreateDevice calls on through the class's slot as it is at the
-// time (a shim's, then d3d9.dll's).
+// time (a shim's, ReShade's, then d3d9.dll's), with the object back on that
+// vtable for the call (hk_create_device).
 IDirect3D9* adopt_d3d(IDirect3D9* d3d) {
   const auto vt = mem::read<uintptr_t>(reinterpret_cast<uintptr_t>(d3d));
   void* now = mem::read<void*>(vt + kCreateDevice * sizeof(void*));

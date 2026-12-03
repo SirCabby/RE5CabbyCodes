@@ -23,7 +23,8 @@
 //
 // The game's Direct3DCreate9 is still the mod's own (overlay_dx9.cpp; boot.cpp's hook hands it to the game). It calls
 // on to another mod's d3d9.dll in the folder when the loader loaded one, else to the one Enigma resolved (the
-// system's): d3d9_create9 below.
+// system's): d3d9_create9 below. Its log line names the file, and ReShade by its version (2026-12-03: RE6CabbyCodes'
+// players' crash at the start was ReShade 6.8.0's d3d9.dll meeting the adopt path this mod shares - adopt.cpp).
 
 #include "proxy.h"
 
@@ -31,6 +32,7 @@
 #include <cstring>
 
 #include "log.h"
+#include "mem.h"
 #include "proxy_exports.inc"
 
 // Plain C symbols so the assembly below can name them (with the 32-bit underscore).
@@ -111,6 +113,22 @@ void describe(void* fn, char* out, size_t n) {
                   static_cast<unsigned>(reinterpret_cast<uintptr_t>(fn) - reinterpret_cast<uintptr_t>(m)));
   else
     std::snprintf(out, n, "%p", fn);
+}
+
+// ReShade's d3d9.dll names itself: its ReShadeVersion export points at its version's text ("6.8.0"). Empty for any
+// other DLL.
+void reshade_version(void* fn, char* out, size_t n) {
+  out[0] = '\0';
+  HMODULE m = nullptr;
+  if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCSTR>(fn), &m) ||
+      !m)
+    return;
+  const auto* named = reinterpret_cast<const char* const*>(GetProcAddress(m, "ReShadeVersion"));
+  if (!named || !mem::readable(named, sizeof(*named)) || !*named) return;
+  size_t i = 0;
+  for (const char* c = *named; i + 1 < n && mem::readable(c, 1) && *c; ++c) out[i++] = *c;
+  out[i] = '\0';
 }
 
 }  // namespace
@@ -300,9 +318,10 @@ void* d3d9_create9(const char* dir, void* resolved) {
     logf("ERROR: proxy: no Direct3DCreate9 to pass the game's call on to - the game gets no Direct3D");
     return nullptr;
   }
-  char where[MAX_PATH + 32];
+  char where[MAX_PATH + 32], version[40];
   describe(fn, where, sizeof(where));
-  logf("proxy: the game's Direct3DCreate9 goes on to %s%s", where, whose);
+  reshade_version(fn, version, sizeof(version));
+  logf("proxy: the game's Direct3DCreate9 goes on to %s%s%s%s", where, whose, version[0] ? ": ReShade " : "", version);
   return fn;
 }
 

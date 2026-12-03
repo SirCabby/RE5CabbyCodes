@@ -594,6 +594,47 @@ VR mod), DXVK's on Windows, ENB's, Special K's. A player with ReShade had to ren
     Enigma's loader resolved for the game". With ReShade it ends "- another mod's d3d9.dll in the game's folder, in
     front of the system's".
 
+2026-12-03, after RE6CabbyCodes' players' crash with ReShade (two Windows logs, ReShade 6.8.0 as d3d9.dll: `executing
+address 00000000` at the game's first CreateDevice), the user: "fix all of them". **This mod had the same crash
+waiting**: its IDirect3D9 code is RE6's (`adopt.cpp`, `overlay_dx9.cpp`), and since 2026-12-02 its Direct3DCreate9
+goes on to ReShade's d3d9.dll in the folder.
+- **The cause** (found in RE6, against ReShade 6.8.0's source and its ReShade32.dll):
+  - ReShade's vtable hooks keep the address of the slot they wrote (`hook.target = &vtable[16]`);
+  - its IDirect3D9::CreateDevice finds its original again at `vtable_from_instance(pD3D) + 16`, the object's vtable
+    at that moment;
+  - on Windows the mod gives the IDirect3D9 a vtable of its own (`adopt.cpp`), so from the copy ReShade found nothing
+    ("Unable to resolve hook") and called address 0.
+  - Under Wine the mod writes its hook into the class's vtable, so the slot's address stays the same: the user's own
+    runs never met it.
+- **Fixed**, as in RE6 (`docs/engine.md` "Windows"):
+  - the mod's CreateDevice calls on with the IDirect3D9 back on the vtable it came with (`adopt::AsGiven`), and its
+    copy goes back after (a vtable another tool gave it meanwhile is left, and logged);
+  - the device and the swap chains stay on their copies (ReShade wraps those two in objects of its own that read no
+    vtable);
+  - the log names ReShade by its version ("... in front of the system's: ReShade 6.8.0") and says where the first
+    CreateDevice goes.
+- **Checks**:
+  - `tests/test_boot.cpp` (new, 24 checks a run, both runs passing): a stand-in for re5dx9.exe beside the real
+    build/wmvcore.dll and a stand-in for ReShade 6.8.0's d3d9.dll (`tests/fake_d3d9.cpp`, RE6's), the game's way in
+    as Enigma's loader takes it (LdrGetProcedureAddress through the exe's GetProcAddress), run the Wine way and with
+    `RE5CC_ADOPT=1` (the Windows way).
+  - The build before the fix fails 9 of them the Windows way (CreateDevice and all after it), 2 the Wine way (the new
+    log lines). Against the stand-in built to call 0 as ReShade does, it crashes as RE6's players' games did:
+    `executing address 00000000`, the stack `d3d9.dll+0x170A` (the stand-in's hook), `wmvcore.dll+0x1107A1` (the
+    mod's), `d3d9.dll+0x15B1` (the hook's own address). The fixed build passes there too.
+  - `tests/test_adopt.cpp` 24 (6 before): AsGiven's ways. Without the lent entry's two lines in adopt.cpp 3 fail.
+  - `tests/test_proxy.cpp` 48 (47): a d3d9.dll without ReShade's export is not named as ReShade.
+  - Every other test rebuilt and rerun: panel 133, loader 90, cheats 125, crash 48, fpu 69, merc 74, discover 23,
+    menus 103.
+- **Installed** 2026-12-03 16:25 (cmp OK). The build is version 1.0.3, the VERSION file as the user left it.
+  dist/RE5CabbyCodes_v1.0.3.zip (2026-12-02 22:25) was made before this fix and does not have it.
+- **The next log with ReShade on Windows should have**:
+  - "proxy: the game's Direct3DCreate9 goes on to ...\d3d9.dll+0x... - another mod's d3d9.dll in the game's folder,
+    in front of the system's: ReShade 6.8.0";
+  - "dx9: the game's CreateDevice (thread ...) goes on to d3d9.dll+0x..., the IDirect3D9 back on the vtable it came
+    with (...) for the call";
+  - then "dx9: device ... adopted" and the panel at the pause.
+
 ## In-game checklist (not seen in play yet)
 
 - the mod as wmvcore.dll (2026-12-02):
@@ -601,7 +642,10 @@ VR mod), DXVK's on Windows, ENB's, Special K's. A player with ReShade had to ren
     pause as before;
   - the movies play: the logos (re5logo, bh5logo) and the opening (op_a, op_b) go through the mod's wmvcore.dll;
   - with ReShade's d3d9.dll in the folder, not renamed, both ReShade and the panel work, and the log says the
-    Direct3DCreate9 "goes on to ...d3d9.dll - another mod's d3d9.dll in the game's folder";
+    Direct3DCreate9 "goes on to ...d3d9.dll - another mod's d3d9.dll in the game's folder" (": ReShade <version>"
+    since 2026-12-03). On Windows the game would have crashed at its first CreateDevice before 2026-12-03's fix
+    (above): look for "the IDirect3D9 back on the vtable it came with". The panel is drawn into the frame before
+    ReShade's Present, so ReShade's effects are applied over the panel too;
   - leaving an old d3d9.dll of the mod's there brings up a warning box, and the old one runs alone;
 - a run on Windows (2026-11-05): the boot past the boulder's line ("cheats: the volcano's boulder: ..."), then the
   tick, the panel at the pause, the device's adoption (`adopt.cpp`, never run on Windows yet: "dx9: the game called

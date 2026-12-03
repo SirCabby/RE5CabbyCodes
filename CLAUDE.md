@@ -101,8 +101,9 @@ broken builds each caught) is in `docs/testing.md`.
 | `tests/test_fpu.cpp` | `log.cpp` with `fpu.h` (the mod's -O2; fopen wrapped as a hook in the file calls), each x87/SSE state in a child | the boot's first float on nine states, bare and guarded; the state put back exactly; logf on them; a file call changing the unit; `logf_nowait` past a held lock | 69, all passing 2026-11-05 |
 | `tests/test_merc.cpp` | `merc.cpp`, over a made-up play state, enemies with hit records, a gun in hand and a stage's area boxes, the game's scoring and clocks run as the dump has them | Endless combo, Combo Bonus always on, Kill enemies as they appear (the shot written as the shooter's hand-to-hand kill, who is hit - the chickens too -, its pace and its every-5-s retry, one match, a Chainsaw Majini's second life taken) and the areas widened and put back | 74, all passing 2026-11-03 |
 | `tests/test_discover.cpp` | the real `mt.cpp`, `merc.cpp` and `menus.cpp` discovery over the dump, copied to its own addresses (a linker script: see its header) | every signature's name unique, the class records, the Mercenaries' play state, hit record, hand-to-hand rule, stages' areas and the Chainsaw Majini's second life, the story's mode and menu fields Chapter Select goes by, and the game's mode for the item box, found as the game has them | 23, all passing 2026-11-03 |
-| `tests/test_proxy.cpp` | `proxy.cpp` (with a made-up mod's DLL beside it), and the built `build/wmvcore.dll` | the DLL the mod ships as (wmvcore.dll since 2026-12-02): Windows' 21 exports, each its own jmp; the calls passed on (arguments, answer, stack), E_NOTIMPL for what the real one lacks; another mod's wmvcore_orig.dll, one lacking the game's import refused, a copy of the mod passed over; the game's Direct3DCreate9 on to another mod's loaded d3d9.dll (ReShade) or the one Enigma resolved; an earlier version as d3d9.dll and a leftover d3d9_orig.dll told to the player | 47, all passing 2026-12-02 |
-| `tests/test_adopt.cpp` | `adopt.cpp`, with RE5CC_ADOPT set (the Windows path), over message-only windows | the game's window known by its class, `MTFramework` (until 2026-11-05 RE4OG's `RE4HDWnd`: no device was adopted on Windows, no panel) - not RE4's, not a tool's, not none | 6, all passing 2026-11-05 |
+| `tests/test_proxy.cpp` | `proxy.cpp` (with a made-up mod's DLL beside it), and the built `build/wmvcore.dll` | the DLL the mod ships as (wmvcore.dll since 2026-12-02): Windows' 21 exports, each its own jmp; the calls passed on (arguments, answer, stack), E_NOTIMPL for what the real one lacks; another mod's wmvcore_orig.dll, one lacking the game's import refused, a copy of the mod passed over; the game's Direct3DCreate9 on to another mod's loaded d3d9.dll (ReShade) or the one Enigma resolved; an earlier version as d3d9.dll and a leftover d3d9_orig.dll told to the player; a d3d9.dll not named as ReShade without ReShade's export (2026-12-03) | 48, all passing 2026-12-03 |
+| `tests/test_boot.cpp` | the real `build/wmvcore.dll` beside a stand-in exe importing what re5dx9.exe needs (wmvcore.dll, d3d9.dll, GetProcAddress) and another mod's d3d9.dll (`tests/fake_d3d9.cpp`: what ReShade 6.8.0's does to the IDirect3D9, over a made-up Direct3D 9); run twice, the Wine way and `RE5CC_ADOPT=1` (the Windows way) | DllMain's loader hook; the game's Direct3DCreate9 through LdrGetProcedureAddress as Enigma's loader asks, on to the d3d9.dll in the folder (named in the log: file, ReShade's version); CreateDevice through the mod's hook and ReShade's (which finds its original by the object's vtable - RE6CabbyCodes' players' crash of 2026-12-03, in the code this mod shares) twice; the device's and swap chain's Presents through the mod; the boot refusing a program that is not the game; the log and ini | 24 + 24, all passing 2026-12-03 |
+| `tests/test_adopt.cpp` | `adopt.cpp`, with RE5CC_ADOPT set (the Windows path), over message-only windows and made-up objects | the game's window known by its class, `MTFramework` (until 2026-11-05 RE4OG's `RE4HDWnd`: no device was adopted on Windows, no panel) - not RE4's, not a tool's, not none; AsGiven (2026-12-03): an adopted object back on the vtable it came with for a call on, its copy back after; one not adopted, or moved by another tool before or in the call, left as it is; nested; take() meanwhile; a lent entry not handed to another object in a full table | 24, all passing 2026-12-03 |
 | `tests/test_menus.cpp` | `menus.cpp`, over sBioMain, sArea, aGame/aDemo, cDemoStartUp, Item Management, the pause menu, Game Over and the results | Chapter Select from each place (in a story game only), the front end's archive, the start-up menu's background, and the saved copies | 103, all passing 2026-11-03 |
 
 `test_panel` with `shots` writes a picture of each step. Each frame it runs the panel's own keep rule (`visible_now`)
@@ -211,7 +212,7 @@ discovery is proven by `tools/sig.py --check` over the dump and by a headless ru
 **`docs/engine.md`**
 - Why wmvcore.dll (d3d9.dll until 2026-12-02), and Enigma's loader.
 - Threads and the tick.
-- Windows: the first run (a user's, 2026-11-05) and what is open about it.
+- Windows: the first run (a user's, 2026-11-05) and what is open about it; ReShade's CreateDevice hook (2026-12-03).
 - The x87 and SSE units: what faults the mod's floats, the guard (`fpu.h`).
 - MT Framework's class records.
 - The systems and the units.
@@ -316,6 +317,12 @@ first run ended without a line at the boot's first float).
 Built 2026-12-02, not seen in play: the mod as **wmvcore.dll** instead of d3d9.dll, so ReShade and the other graphics
 mods keep their own d3d9.dll beside it. It was proven offline with a stand-in game under Proton's own Wine
 (`docs/history.md`).
+
+Built 2026-12-03, not seen in play: the IDirect3D9 back on its own vtable while the mod's CreateDevice calls on
+(`adopt::AsGiven`; `docs/engine.md` "Windows", `docs/history.md`). RE6CabbyCodes' players crashed at the start on
+Windows with ReShade 6.8.0 as d3d9.dll: its CreateDevice hook finds its original by the object's vtable, and the adopt
+path's copy made it call address 0. This mod shares that code. Tested offline against a stand-in for ReShade's d3d9.dll
+(the build before crashed on it the same way); installed 16:25.
 
 Open:
 - What ended that Windows run is not proven (the FPU fits only in part; the user's symptom is not known). Their next

@@ -138,6 +138,20 @@ wrapper of it, which hands the game the mod's own in place of the real ones:
   - Another mod's wmvcore.dll (none is known) would be renamed wmvcore_orig.dll (README); `make install` does it.
 - **The Steam overlay's D3D9 hooks**: as RE4OG - on Windows the game's IDirect3D9, device and swap chains get
   vtables of their own (`adopt.cpp`); the game's window is known by its class, `MTFramework`.
+- **ReShade's CreateDevice hook** (2026-12-03, `docs/history.md`): the IDirect3D9's CreateDevice calls on with the
+  object back on the vtable it came with (`adopt::AsGiven`), and its copy goes back after. The reason is RE6CabbyCodes'
+  players' crash at the start with ReShade 6.8.0 as d3d9.dll, in the code this mod shares:
+  - ReShade's vtable hooks keep the address of the slot they wrote (`hook.target = &vtable[16]`);
+  - its IDirect3D9::CreateDevice finds its original again by `vtable_from_instance(pD3D) + 16`, the object's vtable
+    at that moment;
+  - from the mod's copy it found nothing and called address 0.
+
+  The device and swap chains stay on their copies, as the Steam overlay's GetSwapChain needs: ReShade hands the game
+  wrappers of its own for those, whose functions read no vtable. Under Wine nothing is adopted, and the hooks written
+  into the classes' vtables keep each slot's address. The proxy's log names ReShade by its version (its
+  `ReShadeVersion` export): "the game's Direct3DCreate9 goes on to ...\d3d9.dll+0x... - another mod's d3d9.dll in the
+  game's folder, in front of the system's: ReShade 6.8.0"; and the first CreateDevice says where it goes ("dx9: the
+  game's CreateDevice ... goes on to ...").
 - **The overlay's DirectInput wrappers**: the guard hooks each device class it meets (`input.cpp`).
 - **Exit**: DllMain does nothing on a process exit; the DLL pins itself.
 - **ASLR**: re5dx9.exe has relocations stripped (fixed 0x400000), but nothing in the mod depends on it.

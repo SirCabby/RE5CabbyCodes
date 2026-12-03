@@ -21,7 +21,8 @@
 //   is passed over for the system's (Wine's: 20 of the 21);
 // - the game's Direct3DCreate9 goes on to another mod's d3d9.dll in the folder when one is loaded, else to the one
 //   Enigma resolved, else to the system's; never to an earlier version of the mod, nor to a d3d9.dll that is only
-//   a file there;
+//   a file there; the log names it by its file (and ReShade by its version - a DLL without ReShade's export is not
+//   taken for it);
 // - the folder: an earlier version loaded as d3d9.dll (it runs, this one does nothing, the player told to delete
 //   it); d3d9_orig.dll alone (rename it back); a copy of the mod as d3d9_orig.dll or wmvcore_orig.dll (delete it);
 //   d3d9_orig.dll beside a d3d9.dll and an empty folder are left alone.
@@ -346,6 +347,8 @@ void test_d3d9() {
   check(std::strstr(last_log(), "other\\d3d9.dll+0x") &&
             std::strstr(last_log(), "another mod's d3d9.dll in the game's folder, in front of the system's"),
         "... said in the log, by its file");
+  check(!std::strstr(last_log(), "ReShade"),
+        "... not named as ReShade (it has no ReShadeVersion export; test_boot's stand-in has, and is named)");
 
   const std::string d3 = folder("earlier");
   check(put(d3 + "d3d9.dll", true), "an earlier version of the mod as d3d9.dll");
