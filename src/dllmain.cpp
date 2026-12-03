@@ -1,8 +1,9 @@
 // RE5CabbyCodes - proxy entry point.
 //
-// We ship as d3d9.dll (see proxy.cpp for why). re5dx9.exe imports it, so
+// We ship as wmvcore.dll (see proxy.cpp for why). re5dx9.exe imports it, so
 // DllMain runs as the program loads - before Enigma's wrapper has unpacked any
-// of the game's code. DllMain therefore only loads the real d3d9.dll, the
+// of the game's code. DllMain therefore only checks the game's folder (an
+// earlier version of the mod still there), loads the real wmvcore.dll, the
 // crash logger, the ini and the locks, hooks the exe's own GetProcAddress
 // import (Enigma's loader resolves the game's imports through it - boot.cpp)
 // and starts a thread that reports until the first tick; everything that needs
@@ -106,13 +107,36 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
       g_main_thread = GetCurrentThreadId();
       DisableThreadLibraryCalls(module);
       resolve_own_dir();
+      // Before anything of the mod's runs, its log included: an earlier version
+      // (d3d9.dll) loaded beside this one runs as it did, and this one only
+      // passes the calls into wmvcore.dll on - two would hook the same things.
+      char folder_says[1024] = "";
+      const proxy::Folder folder = proxy::check_folder(g_dir, folder_says, sizeof(folder_says));
+      if (folder == proxy::Folder::earlier_version) {
+        if (!proxy::load_original(g_dir)) {
+          MessageBoxA(nullptr, proxy::failure(), "RE5CabbyCodes", MB_OK | MB_ICONERROR);
+          return FALSE;
+        }
+        MessageBoxA(nullptr, folder_says, "RE5CabbyCodes", MB_OK | MB_ICONWARNING);
+        break;
+      }
       log_init(g_dir);
-      logf("RE5CabbyCodes " RE5CC_VERSION " loaded (d3d9.dll proxy), dir=%s pid=%lu thread=%lu", g_dir,
+      logf("RE5CabbyCodes " RE5CC_VERSION " loaded (wmvcore.dll proxy), dir=%s pid=%lu thread=%lu", g_dir,
            GetCurrentProcessId(), GetCurrentThreadId());
 
       if (!proxy::load_original(g_dir)) {
         MessageBoxA(nullptr, proxy::failure(), "RE5CabbyCodes", MB_OK | MB_ICONERROR);
         return FALSE;
+      }
+      if (folder == proxy::Folder::notice) {
+        char line[sizeof(folder_says)];  // the box's text on one line, for the log
+        size_t n = 0;
+        for (const char* c = folder_says; *c && n + 1 < sizeof(line); ++c)
+          if (*c != '\n') line[n++] = *c;
+          else if (n && line[n - 1] != ' ') line[n++] = ' ';
+        line[n] = '\0';
+        logf("proxy: said in a message box - %s", line);
+        MessageBoxA(nullptr, folder_says, "RE5CabbyCodes", MB_OK | MB_ICONINFORMATION);
       }
       // The adopted D3D9 objects (Windows) point into this image for as long as
       // they live, and so do the game's hooked import slots: never unloaded.

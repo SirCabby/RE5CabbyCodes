@@ -549,8 +549,60 @@ bugs you found yet? if not do so").
   69, adopt 6, cheats 125, loader 90, menus 103, merc 74, panel 133, discover 23.
 - **Installed** 2026-11-10 (cmp OK).
 
+2026-12-02, the user: "does this mod use the same base file as reshade? If so find another file to patch that is safer
+for other consumers who have other mods". **It did: the mod was d3d9.dll**, ReShade's file - and dgVoodoo2's (the RE5
+VR mod), DXVK's on Windows, ENB's, Special K's. A player with ReShade had to rename theirs to d3d9_orig.dll.
+- **Found**: the mod has to meet three tests:
+  - it must be a DLL the Enigma wrapper imports (only their DllMains run before Enigma unpacks);
+  - it must load from the game's folder with no launch option, on Windows and under Proton;
+  - no other mod may use it.
+
+  Only **wmvcore.dll** meets all three. The game imports it for its movies (WMCreateSyncReader). Windows looks in the
+  program's folder first, and Valve's Wine builds its own wmvcore.dll --prefer-native (Proton 6.3 to 11, GE-Proton
+  too). No RE5 mod uses it, and the ASI loader cannot be it. `docs/engine.md` "Why wmvcore.dll, and Enigma's loader"
+  has the details.
+- **Built**:
+  - The mod is wmvcore.dll (`wmvcore.def`, `src/proxy_exports.inc`, `src/proxy.cpp`). Windows' 21 exports are each
+    forwarded to the system's wmvcore.dll, or to wmvcore_orig.dll (another mod's). One the real one lacks answers
+    E_NOTIMPL (Wine's has 20).
+  - Direct3DCreate9 goes on to another mod's d3d9.dll in the folder when the loader loaded one. Otherwise it goes to
+    the one Enigma resolved (`boot.cpp` keeps it), and failing that to the system's. ReShade's d3d9.dll needs no
+    renaming now.
+  - An earlier version left as d3d9.dll still runs, and this one stands aside: it only forwards, and a warning box
+    says to delete that d3d9.dll and rename a d3d9_orig.dll back. A leftover d3d9_orig.dll, or a copy of the mod as an
+    `_orig` file, gets an information box.
+  - `make install` and `make uninstall` take an earlier version's d3d9.dll away and give a kept d3d9_orig.dll its
+    name back.
+  - README, the forum README and INSTALL.txt now give: wmvcore.dll; no launch options; how to update from d3d9.dll;
+    with Wine outside Steam, `wmvcore=n,b` if the mod does not load.
+- **Checks**:
+  - built with no warnings. build/wmvcore.dll exports exactly the 21 and imports what the d3d9.dll build did;
+  - `tests/test_proxy.cpp`: 47 (new). Seven broken builds each fail 1 to 4 checks;
+  - `test_panel` rebuilt (its overlay.cpp includes boot.h): 133;
+  - a stand-in game under Proton Experimental's own Wine 11.0 (with Proton's `d3d9=n`) and under wine-staging 11.21
+    (`docs/testing.md`, "A stand-in game"). The mod loaded as wmvcore.dll with no override for it, forwarded the
+    movies' reader, and handed the game its Direct3DCreate9. With a made-up graphics mod's d3d9.dll in the folder, the
+    call went on to that DLL.
+  - The game's own prefix is Proton Experimental 11.0-100, with no override for wmvcore.
+- **Installed** 2026-12-02 (cmp OK). `make install` took the old d3d9.dll out of the game's folder ("removed d3d9.dll
+  - an earlier version of the mod"). The folder holds wmvcore.dll alone now.
+- **The next log should have**:
+  - "RE5CabbyCodes ... loaded (wmvcore.dll proxy)";
+  - "proxy: forwarding wmvcore.dll to C:\windows\system32\wmvcore.dll (20 of 21 functions there; missing, answering
+    E_NOTIMPL: WMCreateLicenseRevocationAgentPrivate)" under Proton, "(21 of 21 functions there)" on Windows;
+  - after the boot, "proxy: the game's Direct3DCreate9 goes on to C:\windows\system32\d3d9.dll+0x... - the one
+    Enigma's loader resolved for the game". With ReShade it ends "- another mod's d3d9.dll in the game's folder, in
+    front of the system's".
+
 ## In-game checklist (not seen in play yet)
 
+- the mod as wmvcore.dll (2026-12-02):
+  - the game starts with no launch option, the log's first line says "(wmvcore.dll proxy)", and the panel is at the
+    pause as before;
+  - the movies play: the logos (re5logo, bh5logo) and the opening (op_a, op_b) go through the mod's wmvcore.dll;
+  - with ReShade's d3d9.dll in the folder, not renamed, both ReShade and the panel work, and the log says the
+    Direct3DCreate9 "goes on to ...d3d9.dll - another mod's d3d9.dll in the game's folder";
+  - leaving an old d3d9.dll of the mod's there brings up a warning box, and the old one runs alone;
 - a run on Windows (2026-11-05): the boot past the boulder's line ("cheats: the volcano's boulder: ..."), then the
   tick, the panel at the pause, the device's adoption (`adopt.cpp`, never run on Windows yet: "dx9: the game called
   Direct3DCreate9 ...: IDirect3D9 ... adopted"), the mouse and keys;

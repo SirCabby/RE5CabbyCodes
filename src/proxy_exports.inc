@@ -1,23 +1,29 @@
-// X(index, exported name, bytes of arguments) for every function d3d9.dll exports - Windows' and
-// DXVK's (Proton's d3d9.dll) together. All are __stdcall: a stub for one the real DLL lacks clears
-// its arguments off the stack (proxy.cpp). Direct3DCreate9 is the mod's own (overlay_dx9.cpp), so
-// it is not here: d3d9.def names it.
-#define PROXY_EXPORTS(X)                               \
-  X(0, "D3DPERF_BeginEvent", 8)                        \
-  X(1, "D3DPERF_EndEvent", 0)                          \
-  X(2, "D3DPERF_GetStatus", 0)                         \
-  X(3, "D3DPERF_QueryRepeatFrame", 0)                  \
-  X(4, "D3DPERF_SetMarker", 8)                         \
-  X(5, "D3DPERF_SetOptions", 4)                        \
-  X(6, "D3DPERF_SetRegion", 8)                         \
-  X(7, "DebugSetLevel", 0)                             \
-  X(8, "DebugSetMute", 0)                              \
-  X(9, "Direct3D9EnableMaximizedWindowedModeShim", 4)  \
-  X(10, "Direct3DCreate9Ex", 8)                        \
-  X(11, "Direct3DCreate9On12", 12)                     \
-  X(12, "Direct3DCreate9On12Ex", 16)                   \
-  X(13, "Direct3DShaderValidatorCreate9", 0)           \
-  X(14, "PSGPError", 12)                               \
-  X(15, "PSGPSampleTexture", 20)
+// X(index, exported name, bytes of arguments) for every function wmvcore.dll exports: Windows' 21, from the Windows
+// SDK's import library (its names, and their argument bytes from its decorated names). Wine's and Proton's have 20 of
+// them (no WMCreateLicenseRevocationAgentPrivate). All are __stdcall: a stub for one the real DLL lacks answers
+// E_NOTIMPL and clears its arguments off the stack (proxy.cpp). re5dx9.exe imports WMCreateSyncReader alone (its
+// movies). wmvcore.def names the same exports.
+#define PROXY_EXPORTS(X)                                \
+  X(0, "DllRegisterServer", 0)                          \
+  X(1, "WMCheckURLExtension", 4)                        \
+  X(2, "WMCheckURLScheme", 4)                           \
+  X(3, "WMCreateBackupRestorer", 8)                     \
+  X(4, "WMCreateBackupRestorerPrivate", 8)              \
+  X(5, "WMCreateEditor", 4)                             \
+  X(6, "WMCreateIndexer", 4)                            \
+  X(7, "WMCreateLicenseRevocationAgentPrivate", 4)      \
+  X(8, "WMCreateProfileManager", 4)                     \
+  X(9, "WMCreateReader", 12)                            \
+  X(10, "WMCreateReaderPriv", 4)                        \
+  X(11, "WMCreateSyncReader", 12)                       \
+  X(12, "WMCreateSyncReaderPriv", 4)                    \
+  X(13, "WMCreateWriter", 8)                            \
+  X(14, "WMCreateWriterFileSink", 4)                    \
+  X(15, "WMCreateWriterNetworkSink", 4)                 \
+  X(16, "WMCreateWriterPriv", 4)                        \
+  X(17, "WMCreateWriterPushSink", 4)                    \
+  X(18, "WMIsAvailableOffline", 12)                     \
+  X(19, "WMIsContentProtected", 8)                      \
+  X(20, "WMValidateData", 8)
 
-#define PROXY_EXPORT_COUNT 16
+#define PROXY_EXPORT_COUNT 21

@@ -1,0 +1,27 @@
+; The wmvcore.dll the mod ships as (src/proxy.cpp says why that file). Every export is a jmp thunk in
+; src/proxy.cpp that jumps into the real wmvcore.dll (the system's, or wmvcore_orig.dll beside the mod).
+; The list is src/proxy_exports.inc's, kept by hand: wmvcore.dll's exports do not change.
+; tests/test_proxy.cpp checks the built DLL exports exactly these, each to its own thunk.
+LIBRARY wmvcore
+EXPORTS
+    DllRegisterServer = wmvcore_0
+    WMCheckURLExtension = wmvcore_1
+    WMCheckURLScheme = wmvcore_2
+    WMCreateBackupRestorer = wmvcore_3
+    WMCreateBackupRestorerPrivate = wmvcore_4
+    WMCreateEditor = wmvcore_5
+    WMCreateIndexer = wmvcore_6
+    WMCreateLicenseRevocationAgentPrivate = wmvcore_7
+    WMCreateProfileManager = wmvcore_8
+    WMCreateReader = wmvcore_9
+    WMCreateReaderPriv = wmvcore_10
+    WMCreateSyncReader = wmvcore_11
+    WMCreateSyncReaderPriv = wmvcore_12
+    WMCreateWriter = wmvcore_13
+    WMCreateWriterFileSink = wmvcore_14
+    WMCreateWriterNetworkSink = wmvcore_15
+    WMCreateWriterPriv = wmvcore_16
+    WMCreateWriterPushSink = wmvcore_17
+    WMIsAvailableOffline = wmvcore_18
+    WMIsContentProtected = wmvcore_19
+    WMValidateData = wmvcore_20

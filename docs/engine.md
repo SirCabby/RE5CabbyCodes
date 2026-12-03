@@ -4,7 +4,7 @@ Part of the project's notes: `CLAUDE.md` is the guide and lists every section of
 build 11465250's. A section named in quotes ("The cranks") may be in another of these files:
 `grep -n '^## ' docs/*.md`.
 
-## Why d3d9.dll, and Enigma's loader
+## Why wmvcore.dll, and Enigma's loader
 
 `re5dx9.exe` is wrapped by Enigma Protector: every section is compressed on disk (the code's 0x41CA00 bytes unpack
 to 0xB49000), the on-disk import table is the wrapper's (`kernel32!GetModuleHandleA/GetProcAddress/ExitProcess/
@@ -13,29 +13,97 @@ LoadLibraryA`, `user32!MessageBoxA`, and one function of each DLL the game needs
 `<game dir>\steam_api.dll` (WINEDEBUG=+loaddll shows it "loaded" from there, mapped at 0x3B400000; there is no such
 file). So there is no Steam DLL to stand in for.
 
-Of the DLLs the wrapper imports, **d3d9.dll** is the one that loads from the game's folder everywhere with no
-launch option: Windows looks in the program's folder first (it is not a known DLL), and Proton marks DXVK's
-d3d9.dll native (`d3d9=n` in its own WINEDLLOVERRIDES, for every game unless PROTON_USE_WINED3D), so a d3d9.dll
-beside the exe is found first there too. dinput8, xinput1_3, winmm, dsound, version and the rest are Wine builtins.
-The proxy (`src/proxy.cpp`, `d3d9.def`, `src/proxy_exports.inc` by hand) forwards all 16 other exports by jump
-thunks to the real d3d9.dll - `d3d9_orig.dll` beside it when there is one (another graphics mod the player had),
-else `<system dir>\d3d9.dll` by its full path - and `Direct3DCreate9` is the mod's own (`overlay_dx9.cpp`).
+**The mod is wmvcore.dll** (since 2026-12-02; d3d9.dll before - the user: "find another file to patch that is safer
+for other consumers who have other mods"). It has to be one of the DLLs the wrapper imports: only their DllMains
+run before Enigma unpacks. They are:
+- kernel32, user32, advapi32, oleaut32, gdi32, shell32, ole32 and WS2_32: known DLLs on Windows, always the system's;
+- version, IPHLPAPI, WINMM, XINPUT1_3, DINPUT8, d3d9 (`D3DPERF_GetStatus`), DSOUND, WMVCore.DLL
+  (`WMCreateSyncReader`), AVIFIL32 and MSVFW32.
 
-**Enigma does not resolve the game's imports against the loaded d3d9.dll**: it loads the system's itself, so the
-game's `Direct3DCreate9` slot pointed at DXVK's (0x7986EA60 in the first test) and the mod's export was never
-called. What it does instead (seen with `Trace = 1`): its runtime resolves ~640 names of its own through the
-exe's GetProcAddress import - and one of them is **ntdll's `LdrGetProcedureAddress`**, through which it then
-resolves the game's 270 imports. So DllMain re-points that GetProcAddress slot (exe+0x16E6F88, found in the
-wrapper's import table by value, `mem::iat_slot`) at `boot.cpp`'s hook; when the wrapper asks for
-`LdrGetProcedureAddress` it gets the mod's wrapper of it, which hands the game the mod's **Direct3DCreate9**,
-**DirectInput8Create** (the input guard), **SetUnhandledExceptionFilter** (the crash chain), **FatalAppExitA** and
-**ExitProcess** (the game's own ends, logged: see "The game's own ends") in place of the real ones.
-(DirectInput8Create comes through GetProcAddress itself.)
+Of those:
+- **Loads from the game's folder with no launch option.** On Windows every one that is not a known DLL does (the
+  program's folder comes first). Under Proton only three do:
+  - d3d9, because Proton sets `d3d9=n` for DXVK (unless PROTON_USE_WINED3D);
+  - wmvcore, because Valve's Wine builds its own wmvcore.dll `--prefer-native` (DllCharacteristics 0x10). That is in
+    the source of proton_6.3 through 10.0, experimental and bleeding-edge, and was measured in Proton Experimental 11,
+    GE-Proton11-1 and 11-6. Proton 5.13 did it with the older DLL_WINE_PREATTACH (commit 1243c4e2c8);
+  - dinput8, the same way, but only since proton_10.0.
+
+  The rest load Wine's builtin first.
+- **Used by no other mod.**
+  - d3d9.dll: ReShade, dgVoodoo2 (the RE5 VR mod), DXVK on Windows, ENB, Special K.
+  - dinput8.dll: the Ultimate ASI Loader's usual name, and CharacterTweaker.
+  - xinput1_3.dll: RE5Patch, RE3Controls, x360ce.
+  - version, winmm, dsound, msvfw32: the ASI loader's other names.
+  - wmvcore, avifil32, iphlpapi: no mod found, and the ASI loader can be none of them.
+
+wmvcore.dll is the only DLL on both lists.
+
+Two more Wines:
+- **wine-staging 11.21** (the system Wine here): its wmvcore.dll is not prefer-native, but its loader prefers a
+  native DLL with no version resource. `+module` shows "version_heuristics preferring native with no version".
+  Proton's loader has no such rule. The mod's DLL has no `.rsrc`; keep it so.
+- **A Wine with neither rule** (Lutris, say): it needs `WINEDLLOVERRIDES="wmvcore=n,b"` (README).
+
+**The exports.** Windows' wmvcore.dll has 21 (`src/proxy_exports.inc`, `wmvcore.def`); the names and argument bytes
+come from the SDK's import library. Wine's and Proton's has 20: no `WMCreateLicenseRevocationAgentPrivate`. The game
+imports `WMCreateSyncReader` alone (its movies), but the process's module named wmvcore.dll is the mod, so whatever
+loads wmvcore.dll by name gets it. So the proxy (`src/proxy.cpp`) forwards all 21:
+- each by a jump thunk, to `wmvcore_orig.dll` beside it when there is one (another mod's, renamed; a copy of the mod
+  under that name is passed over), else to `<system dir>\wmvcore.dll` by its full path;
+- one the real DLL lacks answers E_NOTIMPL and clears its arguments.
+
+Its log line under Wine: `proxy: forwarding wmvcore.dll to C:\windows\system32\wmvcore.dll (20 of 21 functions
+there; missing, answering E_NOTIMPL: WMCreateLicenseRevocationAgentPrivate)`.
+
+**Direct3DCreate9.** The mod's own reaches the game through the loader hook (below). It calls on to the first of:
+1. another mod's d3d9.dll in the game's folder, when the loader loaded it for the exe and it is not a copy of the
+   mod. The wrapper imports d3d9.dll, so ReShade's or dgVoodoo's loads from there, on Windows and under Proton's
+   `d3d9=n`;
+2. the one Enigma's loader resolved: the system's, kept by `boot.cpp`'s substitute;
+3. the system's d3d9.dll.
+
+So a graphics mod needs no renaming. Logged as `proxy: the game's Direct3DCreate9 goes on to <file>+0x...`, with
+"another mod's d3d9.dll in the game's folder, in front of the system's" or "the one Enigma's loader resolved".
+
+**From the d3d9.dll versions.** An earlier version left as d3d9.dll still loads as before and runs its own hooks, and
+two copies would hook the same things.
+- DllMain's first step (`proxy::check_folder`, before the log) looks for one: a loaded d3d9.dll whose file holds
+  "RE5CabbyCodes". This one then only forwards wmvcore.dll's calls, and a warning box tells the player to delete that
+  d3d9.dll and rename a d3d9_orig.dll back.
+- An information box tells of a d3d9_orig.dll with no d3d9.dll (another mod's, renamed for an earlier version; nothing
+  loads it now), and of a copy of the mod as d3d9_orig.dll or wmvcore_orig.dll. Then the mod runs as usual.
+- `make install` and `make uninstall` do the same in the user's folder.
+
+**Proven offline** (2026-12-02), by `tests/test_proxy.cpp` and by a stand-in game. The stand-in imports wmvcore.dll
+and d3d9.dll, then does what Enigma's loader does. It ran under Proton Experimental's own Wine 11.0, in a scratch
+prefix with only `d3d9=n`:
+- its import of wmvcore.dll bound to the mod's;
+- the forwarding line above, and a movie reader made through it;
+- the mod's Direct3DCreate9 answered its GetProcAddress;
+- with a made-up graphics mod's d3d9.dll in the folder, that mod was called once.
+
+Not yet seen in play.
+
+**Enigma's loader.** When the mod was d3d9.dll, Enigma did not resolve the game's imports against the loaded
+d3d9.dll. It loads the system's itself, so the game's `Direct3DCreate9` slot pointed at DXVK's (0x7986EA60 in the
+first test), and the mod's export was never called.
+
+What it does instead (seen with `Trace = 1`): its runtime resolves ~640 names of its own through the exe's
+GetProcAddress import. One of them is **ntdll's `LdrGetProcedureAddress`**, through which it then resolves the game's
+270 imports. So DllMain re-points that GetProcAddress slot (exe+0x16E6F88, found in the wrapper's import table by
+value, `mem::iat_slot`) at `boot.cpp`'s hook. When the wrapper asks for `LdrGetProcedureAddress` it gets the mod's
+wrapper of it, which hands the game the mod's own in place of the real ones:
+- **Direct3DCreate9**;
+- **DirectInput8Create** (the input guard; it comes through GetProcAddress itself);
+- **SetUnhandledExceptionFilter** (the crash chain);
+- **FatalAppExitA** and **ExitProcess** (the game's own ends, logged: see "The game's own ends").
 
 ## Threads and the tick
 
-- **DllMain** (the loader thread = the game's main thread): the real d3d9.dll, the crash logger, the ini, the
-  loader hook, the locks, the mod thread (it only reports until the first tick).
+- **DllMain** (the loader thread = the game's main thread): the folder's check (an earlier version still there), the
+  real wmvcore.dll, the crash logger, the ini, the loader hook, the locks, the mod thread (it only reports until the
+  first tick).
 - **boot::unpacked()** (the game's first `Direct3DCreate9`, on the main thread, during sBioMain's start-up): the
   image's sections (`image.cpp`: the game's five first, blank names, `.rsrc` fifth; Enigma's and `.bind` after),
   the check that the code is in place (its `ret; int3` and int3 padding), the import table Enigma rebuilt
@@ -65,8 +133,9 @@ wrapper's import table by value, `mem::iat_slot`) at `boot.cpp`'s hook; when the
   boulder's line is where the boot runs its first x87 instruction (`flds` of 0.75f, `fstpl`, then "%.2f": nothing
   before it in the boot touches the x87). See "The x87 and SSE units" for what that can and cannot mean, and what the
   next build logs instead.
-- **DLL search order**: d3d9.dll is not a known DLL, so the game folder's comes first. A d3d9.dll of another mod
-  must be renamed d3d9_orig.dll (README); `make install` does it.
+- **DLL search order**: wmvcore.dll is not a known DLL (nor is d3d9.dll), so the game folder's comes first.
+  - Another mod's d3d9.dll stays as it is: the mod's Direct3DCreate9 goes on to it.
+  - Another mod's wmvcore.dll (none is known) would be renamed wmvcore_orig.dll (README); `make install` does it.
 - **The Steam overlay's D3D9 hooks**: as RE4OG - on Windows the game's IDirect3D9, device and swap chains get
   vtables of their own (`adopt.cpp`); the game's window is known by its class, `MTFramework`.
 - **The overlay's DirectInput wrappers**: the guard hooks each device class it meets (`input.cpp`).

@@ -5,8 +5,8 @@
 #include "fpu.h"
 
 // The Dear ImGui panel and the machinery that gets it on screen. The game's
-// Direct3DCreate9 is the mod's own (it is d3d9.dll), so the renderer is
-// captured from the first call; the device's presents come from the game's
+// Direct3DCreate9 is the mod's own (boot.cpp's loader hook hands it to the
+// game), so the renderer is captured from the first call; the device's presents come from the game's
 // render thread - ImGui lives entirely on that thread, and reads the game only
 // through the snapshots the main-thread tick publishes. The window procedure
 // (the main thread pumps the window's messages) feeds the same context, under

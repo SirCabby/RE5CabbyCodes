@@ -1,31 +1,38 @@
 # RE5CabbyCodes - a 32-bit proxy-DLL mod for Resident Evil 5 on Steam (app 21690, re5dx9.exe).
 # Cross-compiled on Linux with mingw-w64 (no MSVC / no Windows needed).
 #
-# The mod ships as d3d9.dll. re5dx9.exe imports d3d9.dll, Windows looks for it
-# in the game's folder first, and Proton runs DXVK's d3d9.dll as a native DLL
-# (d3d9=n in its own overrides), so ours loads there too with no launch
-# options. Every export but Direct3DCreate9 is a jump thunk into the real
-# d3d9.dll (the system's - or d3d9_orig.dll, another d3d9.dll the player had in
-# the folder, renamed); Direct3DCreate9 is the mod's own (src/overlay_dx9.cpp).
-# The exe carries its steam_api.dll inside itself (Enigma), so there is no
-# Steam DLL to stand in for.
+# The mod ships as wmvcore.dll (src/proxy.cpp and docs/engine.md say why).
+# re5dx9.exe imports wmvcore.dll, Windows looks for it in the game's folder
+# first, and Proton's own wmvcore.dll gives way to one beside the exe (Valve's
+# Wine builds it --prefer-native), so it loads with no launch options - and no
+# other mod uses the name: ReShade and the other graphics mods keep d3d9.dll,
+# the ASI loaders dinput8.dll, RE5Patch and RE3Controls xinput1_3.dll. Every
+# export is a jump thunk into the real wmvcore.dll (the system's - or
+# wmvcore_orig.dll, another wmvcore.dll the player had in the folder, renamed).
+# The game's Direct3DCreate9 is the mod's own (src/overlay_dx9.cpp), handed to
+# the game by the mod's loader hook (src/boot.cpp). The exe carries its
+# steam_api.dll inside itself (Enigma), so there is no Steam DLL to stand in for.
 
 CXX      := i686-w64-mingw32-g++
 
-# The project name (used for the distributable), the DLL name (fixed by the
-# game, which imports d3d9.dll) and the game executable are deliberately
-# separate things.
+# The project name (used for the distributable), the DLL name (one the game
+# imports) and the game executable are deliberately separate things.
 PROJECT  := RE5CabbyCodes
-NAME     := d3d9
-ORIG     := d3d9_orig
+NAME     := wmvcore
+ORIG     := wmvcore_orig
 EXE      := re5dx9.exe
+# What versions before 2026-12-02 shipped as, and the name they had another
+# mod's d3d9.dll renamed to: install and uninstall take an old copy of the mod
+# away and give that mod its own name back.
+OLDNAME  := d3d9
+OLDORIG  := d3d9_orig
 
 # VERSION holds the single source of truth (the user's). With no VERSION file
 # the build reports 0.0.0.
 VERSION  := $(shell cat VERSION 2>/dev/null || echo 0.0.0)
 BUILD    := build
 TARGET   := $(BUILD)/$(NAME).dll
-DEF      := d3d9.def
+DEF      := wmvcore.def
 
 # Per-machine config (game install path), kept out of git. Copy
 # config.mk.example to config.mk and set GAME_DIR there. The path contains
@@ -65,8 +72,9 @@ LDFLAGS  := -m32 -shared \
             -Wl,--gc-sections
 
 # Only DLLs every Windows (and Wine) has are imported. dinput8 is the game's:
-# the mod only ever calls the objects the game made with it. d3d9 itself is
-# loaded at run time (the real one, by its full path).
+# the mod only ever calls the objects the game made with it. wmvcore itself is
+# loaded at run time (the real one, by its full path), and so is d3d9 (another
+# mod's in the game's folder, or the one the game was given).
 LDLIBS   := -luser32 -lshell32 -lole32 -lgdi32 -ldwmapi -lwinmm
 
 .PHONY: all clean install uninstall dist package rev version
@@ -114,14 +122,37 @@ clean:
 	rm -rf $(BUILD) $(DIST)
 
 # --- Deploy -----------------------------------------------------------------
-# The game ships no d3d9.dll of its own (the system's is the real one). A
-# d3d9.dll already in the folder that is not ours - another graphics mod - is
-# moved aside to d3d9_orig.dll first, once, and the mod passes the game's calls
-# on to it. Never the other way round: if d3d9_orig.dll is missing and the live
+# The game ships no wmvcore.dll of its own (the system's is the real one). A
+# wmvcore.dll already in the folder that is not ours - another mod's - is moved
+# aside to wmvcore_orig.dll first, once, and the mod passes the game's calls on
+# to it. Never the other way round: if wmvcore_orig.dll is missing and the live
 # DLL is ours, there is nothing to preserve.
+#
+# Before 2026-12-02 the mod was d3d9.dll: a copy of it there goes (it would run
+# beside this one), and a d3d9.dll it had kept as d3d9_orig.dll gets its own
+# name back (ReShade, say: nothing loads d3d9_orig.dll now).
 #
 # Atomic install: write to a temp name in the SAME directory then rename(2) over
 # the target, so a running game keeps its old intact mapping.
+MIGRATE = \
+	for old in $$(ls "$(GAME_DIR)" | grep -ix '$(OLDNAME)\.dll'); do \
+	  if grep -aq "$(PROJECT)" "$(GAME_DIR)/$$old" 2>/dev/null; then \
+	    rm -f "$(GAME_DIR)/$$old"; \
+	    echo ">> removed $$old - an earlier version of the mod (it is $(NAME).dll now)"; \
+	  fi; \
+	done; \
+	if [ -f "$(GAME_DIR)/$(OLDORIG).dll" ]; then \
+	  if grep -aq "$(PROJECT)" "$(GAME_DIR)/$(OLDORIG).dll" 2>/dev/null; then \
+	    rm -f "$(GAME_DIR)/$(OLDORIG).dll"; \
+	    echo ">> removed $(OLDORIG).dll - a copy of the mod"; \
+	  elif [ -z "$$(ls "$(GAME_DIR)" | grep -ix '$(OLDNAME)\.dll')" ]; then \
+	    mv -f "$(GAME_DIR)/$(OLDORIG).dll" "$(GAME_DIR)/$(OLDNAME).dll"; \
+	    echo ">> $(OLDORIG).dll renamed back to $(OLDNAME).dll - that mod loads as itself again"; \
+	  else \
+	    echo ">> WARNING: $(OLDORIG).dll and another $(OLDNAME).dll are both here - left as they are"; \
+	  fi; \
+	fi
+
 install: $(TARGET)
 	@set -e; \
 	if [ -z "$(GAME_DIR)" ]; then \
@@ -155,9 +186,11 @@ install: $(TARGET)
 	  else \
 	    echo ">> WARNING: $$stray exists and is not ours - it may shadow the mod"; \
 	  fi; \
-	done
+	done; \
+	$(MIGRATE)
 
-# Remove the mod (and put a d3d9.dll it had moved aside back).
+# Remove the mod (and put a wmvcore.dll it had moved aside back; an earlier
+# version's d3d9.dll goes too, and the d3d9.dll it kept gets its name back).
 uninstall:
 	@set -e; \
 	if [ -z "$(GAME_DIR)" ]; then echo "ERROR: GAME_DIR is not set."; exit 1; fi; \
@@ -171,6 +204,7 @@ uninstall:
 	  mv -f "$(GAME_DIR)/$(ORIG).dll" "$(GAME_DIR)/$(NAME).dll"; \
 	  echo ">> put the other $(NAME).dll back"; \
 	fi; \
+	$(MIGRATE); \
 	rm -f "$(GAME_DIR)/$(PROJECT).log"; \
 	echo ">> the mod is removed"
 
@@ -191,11 +225,22 @@ dist: $(TARGET)
 	  "" \
 	  "INSTALL" \
 	  "  Copy  $(NAME).dll  into your Resident Evil 5 folder (the one containing" \
-	  "  '$(EXE)'). If a $(NAME).dll is already there (another mod), rename that one" \
-	  "  to $(ORIG).dll first - the mod passes the game's graphics on to it." \
+	  "  '$(EXE)')." \
 	  "" \
 	  "  That is all, on Windows and on Linux / Steam Deck (Proton): no launch" \
-	  "  options." \
+	  "  options. (With Wine outside Steam, such as Lutris: if the mod does not" \
+	  "  load, set the DLL override $(NAME)=n,b.) Other mods keep their own files" \
+	  "  and work alongside it: ReShade's d3d9.dll, an ASI loader's dinput8.dll," \
+	  "  a controls mod's xinput1_3.dll." \
+	  "" \
+	  "  If another mod's $(NAME).dll is already there, rename that one to" \
+	  "  $(ORIG).dll first - the mod passes the game's calls on to it." \
+	  "" \
+	  "UPDATING FROM AN EARLIER VERSION" \
+	  "  Earlier versions of the mod were d3d9.dll: delete that d3d9.dll. If you" \
+	  "  had renamed another mod's d3d9.dll (ReShade, say) to d3d9_orig.dll for" \
+	  "  them, rename it back to d3d9.dll. If either is left, the mod says so as" \
+	  "  the game starts." \
 	  "" \
 	  "UNINSTALL" \
 	  "  Delete $(NAME).dll (and rename $(ORIG).dll back, if you had one)." \

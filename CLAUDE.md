@@ -40,9 +40,10 @@ under "Status", and its report in `docs/history.md`.
 ## Build & deploy
 
 ```sh
-make            # -> build/d3d9.dll (config.mk sets GAME_DIR; gitignored)
-make install    # installs it; a d3d9.dll there that is not ours is kept as d3d9_orig.dll (once)
-make uninstall  # removes the mod (and puts a kept d3d9.dll back)
+make            # -> build/wmvcore.dll (config.mk sets GAME_DIR; gitignored)
+make install    # installs it; a wmvcore.dll there that is not ours is kept as wmvcore_orig.dll (once); an earlier
+                # version's d3d9.dll goes, and the d3d9.dll it had kept as d3d9_orig.dll gets its name back
+make uninstall  # removes the mod (and puts a kept wmvcore.dll back; the same for an earlier version's d3d9.dll)
 make package    # dist/RE5CabbyCodes_v<version>.zip (no VERSION file: 0.0.0)
 # reverse engineering (the exe on disk is compressed - everything works on a dump of the running image):
 python3 -I tools/fix_dump.py --dump ghidra_proj/re5dx9.dumped.exe --imports ghidra_proj/re5dx9.imports.txt \
@@ -60,8 +61,8 @@ tools/ghidra/run.sh dec 0xb64eb0           # decompile (several addresses per ru
 - First check the game is closed. Under Proton its process is named `-windowed`, so `pgrep -x re5dx9.exe` (the
   Makefile's own guard) does not see it; use `pgrep -f 'steamapps/common/Resident Evil 5/(Launcher|re5dx9)\.exe'`.
 - If it is running, say so and install as soon as it closes. An install's rename leaves a running game on the build
-  it loaded (`d3d9.dll (deleted)` in `/proc/<pid>/maps`, as on 2026-10-31).
-- Run `make install`, confirm with `cmp build/d3d9.dll "$GAME_DIR/d3d9.dll"`, and say in the reply that it is
+  it loaded (the DLL `(deleted)` in `/proc/<pid>/maps`, as on 2026-10-31).
+- Run `make install`, confirm with `cmp build/wmvcore.dll "$GAME_DIR/wmvcore.dll"`, and say in the reply that it is
   installed.
 
 Installing is not a release. The VERSION file is the user's: never create or change it, never run `make
@@ -100,6 +101,7 @@ broken builds each caught) is in `docs/testing.md`.
 | `tests/test_fpu.cpp` | `log.cpp` with `fpu.h` (the mod's -O2; fopen wrapped as a hook in the file calls), each x87/SSE state in a child | the boot's first float on nine states, bare and guarded; the state put back exactly; logf on them; a file call changing the unit; `logf_nowait` past a held lock | 69, all passing 2026-11-05 |
 | `tests/test_merc.cpp` | `merc.cpp`, over a made-up play state, enemies with hit records, a gun in hand and a stage's area boxes, the game's scoring and clocks run as the dump has them | Endless combo, Combo Bonus always on, Kill enemies as they appear (the shot written as the shooter's hand-to-hand kill, who is hit - the chickens too -, its pace and its every-5-s retry, one match, a Chainsaw Majini's second life taken) and the areas widened and put back | 74, all passing 2026-11-03 |
 | `tests/test_discover.cpp` | the real `mt.cpp`, `merc.cpp` and `menus.cpp` discovery over the dump, copied to its own addresses (a linker script: see its header) | every signature's name unique, the class records, the Mercenaries' play state, hit record, hand-to-hand rule, stages' areas and the Chainsaw Majini's second life, the story's mode and menu fields Chapter Select goes by, and the game's mode for the item box, found as the game has them | 23, all passing 2026-11-03 |
+| `tests/test_proxy.cpp` | `proxy.cpp` (with a made-up mod's DLL beside it), and the built `build/wmvcore.dll` | the DLL the mod ships as (wmvcore.dll since 2026-12-02): Windows' 21 exports, each its own jmp; the calls passed on (arguments, answer, stack), E_NOTIMPL for what the real one lacks; another mod's wmvcore_orig.dll, one lacking the game's import refused, a copy of the mod passed over; the game's Direct3DCreate9 on to another mod's loaded d3d9.dll (ReShade) or the one Enigma resolved; an earlier version as d3d9.dll and a leftover d3d9_orig.dll told to the player | 47, all passing 2026-12-02 |
 | `tests/test_adopt.cpp` | `adopt.cpp`, with RE5CC_ADOPT set (the Windows path), over message-only windows | the game's window known by its class, `MTFramework` (until 2026-11-05 RE4OG's `RE4HDWnd`: no device was adopted on Windows, no panel) - not RE4's, not a tool's, not none | 6, all passing 2026-11-05 |
 | `tests/test_menus.cpp` | `menus.cpp`, over sBioMain, sArea, aGame/aDemo, cDemoStartUp, Item Management, the pause menu, Game Over and the results | Chapter Select from each place (in a story game only), the front end's archive, the start-up menu's background, and the saved copies | 103, all passing 2026-11-03 |
 
@@ -136,7 +138,7 @@ discovery is proven by `tools/sig.py --check` over the dump and by a headless ru
 - **Never patch `re5dx9.exe` on disk.** Every code patch is in memory, prepared from a signature with its bytes
   re-checked (`mem::Patch::prepare`), put in and taken out with its switch, reverted on unload.
 - **Nothing before the game's code is unpacked.** Enigma unpacks after every DllMain, so DllMain only loads the real
-  d3d9.dll and hooks the wrapper's own import slot. Everything else waits for the game's first `Direct3DCreate9`
+  wmvcore.dll and hooks the wrapper's own import slot. Everything else waits for the game's first `Direct3DCreate9`
   (`boot.cpp`). RE3Controls (a mod for this build) notes that patching the code while Enigma is still unpacking
   makes the game quit with "Program integrity check failed".
 - **Never use absolute addresses or hard-coded offsets in code.**
@@ -169,10 +171,18 @@ discovery is proven by `tools/sig.py --check` over the dump and by a headless ru
 
 ## How it works (in brief; `docs/engine.md` has the detail)
 
-- **The proxy is d3d9.dll.** Of the DLLs the wrapper imports, it is the one that loads from the game's folder
-  everywhere, with no launch option: on Windows the program's folder comes first, and Proton marks DXVK's d3d9 native.
-  The game's `steam_api.dll` is inside the exe (an Enigma virtual file), so there is no Steam DLL to stand in for. The
-  proxy forwards the 16 other exports to `d3d9_orig.dll` (another mod's) or the system's.
+- **The proxy is wmvcore.dll** (since 2026-12-02; d3d9.dll before). The user asked for a file other mods don't use:
+  d3d9.dll is ReShade's (and dgVoodoo's, DXVK's), dinput8.dll an ASI loader's, xinput1_3.dll RE5Patch's and
+  RE3Controls'.
+  - wmvcore.dll is among the DLLs the wrapper imports, so DllMain runs before Enigma unpacks.
+  - It loads from the game's folder with no launch option: on Windows the program's folder comes first, and Proton's
+    own wmvcore.dll is built `--prefer-native`.
+  - No mod uses the name.
+  - The game's `steam_api.dll` is inside the exe (an Enigma virtual file), so there is no Steam DLL to stand in for.
+  - The proxy forwards all 21 exports to the system's wmvcore.dll (or `wmvcore_orig.dll`, another mod's).
+  - The mod's Direct3DCreate9 goes on to another mod's d3d9.dll in the folder when the loader loaded one, else the
+    one Enigma resolved.
+  - An earlier version left as d3d9.dll runs alone; this one stands aside with a message box.
 - **Enigma's loader.** Enigma resolves the game's imports through ntdll's `LdrGetProcedureAddress`, which it gets
   through the exe's own GetProcAddress import. DllMain re-points that import slot (`boot.cpp`). The mod's wrapper then
   hands the game the mod's `Direct3DCreate9`, `DirectInput8Create`, `SetUnhandledExceptionFilter`, `FatalAppExitA`
@@ -199,7 +209,7 @@ discovery is proven by `tools/sig.py --check` over the dump and by a headless ru
 ## Notes (`docs/`)
 
 **`docs/engine.md`**
-- Why d3d9.dll, and Enigma's loader.
+- Why wmvcore.dll (d3d9.dll until 2026-12-02), and Enigma's loader.
 - Threads and the tick.
 - Windows: the first run (a user's, 2026-11-05) and what is open about it.
 - The x87 and SSE units: what faults the mod's floats, the guard (`fpu.h`).
@@ -302,6 +312,10 @@ What to look for in each is in `docs/history.md`, under "In-game checklist".
 
 Built since and not seen in a log: the x87/SSE guard and the first-report logging (2026-11-05, after a Windows user's
 first run ended without a line at the boot's first float).
+
+Built 2026-12-02, not seen in play: the mod as **wmvcore.dll** instead of d3d9.dll, so ReShade and the other graphics
+mods keep their own d3d9.dll beside it. It was proven offline with a stand-in game under Proton's own Wine
+(`docs/history.md`).
 
 Open:
 - What ended that Windows run is not proven (the FPU fits only in part; the user's symptom is not known). Their next

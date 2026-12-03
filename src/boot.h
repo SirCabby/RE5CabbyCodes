@@ -14,10 +14,16 @@ namespace re5cc::boot {
 // From DllMain: the exe's own GetProcAddress import - the one Enigma's loader
 // resolves the game's imports through as it unpacks - re-pointed at a hook that
 // hands the game the mod's Direct3DCreate9, DirectInput8Create and crash filter
-// in place of the real ones (Enigma loads the system's d3d9.dll by itself, so
-// the game's Direct3DCreate9 would otherwise never reach the mod's d3d9.dll).
+// in place of the real ones. (The mod is wmvcore.dll, and Enigma resolves the
+// game's d3d9 imports against the system's d3d9.dll by itself: the hook is the
+// only way the mod's Direct3DCreate9 reaches the game.)
 bool install_loader_hook();
 void remove_loader_hook();
+
+// The Direct3DCreate9 Enigma's loader resolved for the game, which the hook
+// replaced with the mod's (null until then): what the mod's calls on to unless
+// another mod's d3d9.dll is in the game's folder (proxy::d3d9_create9).
+void* resolved_create9();
 
 void unpacked();
 bool done();           // unpacked() has run

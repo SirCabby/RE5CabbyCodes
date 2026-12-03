@@ -283,6 +283,55 @@ test of the extra episodes, 3 and 4, agreeing with the menus' field and mode) - 
 second `kSigAreaFrame` put back - the cause of the user's failed areas - three of them fail (the names, the areas
 understood, their layout); tools/sig.py had found each pattern once.
 
+`tests/test_proxy.cpp` (2026-12-02) builds `proxy.cpp` - the DLL the mod ships as, wmvcore.dll since that day - and
+reads the built `build/wmvcore.dll` (or another build named on its command line). A made-up mod's DLL (`-DFAKE`:
+three of wmvcore.dll's functions, and a Direct3DCreate9 that counts its calls and passes them on to the system's
+d3d9.dll, as ReShade's does) goes into a folder of its own for each case, under `tests/build/proxy/`. It checks:
+- the DLL exports exactly Windows' 21 functions of wmvcore.dll, no Direct3DCreate9, each a jmp through its own slot
+  of one table, in `proxy_exports.inc`'s order;
+- with another mod's DLL as wmvcore_orig.dll, every call goes on to it with its arguments and answer, and the stack as
+  the caller left it. The 18 it lacks answer E_NOTIMPL and take their own arguments off;
+- one without WMCreateSyncReader is refused, with what to do; a copy of the mod under that name is passed over for
+  the system's (Wine's: 20 of the 21);
+- the game's Direct3DCreate9 goes on to another mod's d3d9.dll in the folder when one is loaded (and the call reaches
+  that mod), else to the one Enigma resolved, else to the system's. Never to an earlier version of the mod, nor to a
+  d3d9.dll that is only a file there;
+- the folder:
+  - an earlier version loaded as d3d9.dll: the player is told to delete it;
+  - d3d9_orig.dll alone: rename it back;
+  - a copy of the mod as d3d9_orig.dll or wmvcore_orig.dll: delete it;
+  - d3d9_orig.dll beside a d3d9.dll, and an empty folder, are left alone.
+
+47 checks, all passing on 2026-12-02, run with `WINEDLLOVERRIDES="d3d9,wmvcore=n,b"`, under which any Wine loads a
+folder's DLL as the file it is (its header). Seven broken builds, and the checks each fails:
+- a stub answering 0: 1;
+- a stub's `ret` without its argument bytes: 1;
+- no look for another mod's d3d9.dll in the folder: 4;
+- no check for an earlier version in Direct3DCreate9's chain: 2;
+- none in the folder's check: 2;
+- a copy of the mod taken as wmvcore_orig.dll: 3;
+- a `.def` with WMCreateReader and WMCreateSyncReader crossed: 1.
+
+**A stand-in game** (2026-12-02, built in the scratchpad, not kept) proved the load itself, which the test cannot.
+It is an exe that imports wmvcore.dll (WMCreateSyncReader) and d3d9.dll, then does what Enigma's loader does: it
+loads the system's d3d9.dll by its full path, asks its own GetProcAddress import for Direct3DCreate9, and calls it.
+The prefix's system d3d9.dll was a stub, so nothing touched the GPU.
+
+Under Proton Experimental's own Wine 11.0 (`files/bin/wine`, outside Steam), with only Proton's `d3d9=n`:
+- the exe's import bound to the mod's wmvcore.dll;
+- the log said `loaded (wmvcore.dll proxy)` and `forwarding wmvcore.dll to C:\windows\system32\wmvcore.dll (20 of 21
+  functions there; ...)`, and a reader was made through it;
+- GetProcAddress answered with the mod's Direct3DCreate9, which went on to the stub. With the made-up mod's DLL as
+  d3d9.dll in the folder, it went on to that DLL instead, which was called once.
+
+Other Wine setups:
+- wine-staging 11.21, with no override at all: the same (its loader prefers a native DLL with no version resource).
+- Proton's Wine with no `d3d9=n`: it took its own d3d9.dll (which needs wined3d, missing outside Proton's runtime) in
+  place of the folder's.
+
+The boot stopped where it should: "the program's sections are not laid out as Enigma's wrapper of the game lays them
+out".
+
 **The dump.** `DumpImage = 1` in the ini makes the mod write `re5dx9.dumped.exe` (the game's five sections as they
 are in memory, raw offsets == RVAs) and `re5dx9.imports.txt` (each import slot's `module!export`) beside the DLL
 once the game is unpacked. A headless run can also read it out of `/proc/<pid>/mem` (the game runs in pressure
@@ -294,8 +343,8 @@ grep) and `classes.txt` (every MT class record).
 game is closed first - under Proton its process is named `-windowed`, so `pgrep -x re5dx9.exe`, which the Makefile's
 own guard runs too, does not see it: `pgrep -f 'steamapps/common/Resident Evil 5/(Launcher|re5dx9)\.exe'` does; if
 the game is running, say so and install as soon as it closes - the install's rename would leave the running game on
-the build it loaded, its file `d3d9.dll (deleted)` in `/proc/<pid>/maps`, as on 2026-10-31), confirm with
-`cmp build/d3d9.dll "$GAME_DIR/d3d9.dll"`, and say in the reply that it is installed. Installing is not a release:
+the build it loaded, the DLL `(deleted)` in `/proc/<pid>/maps`, as on 2026-10-31), confirm with
+`cmp build/wmvcore.dll "$GAME_DIR/wmvcore.dll"`, and say in the reply that it is installed. Installing is not a release:
 the version stays as it is.
 
 The VERSION file is the user's: never create or change it, never run `make version`/`make rev`, never suggest a
@@ -312,13 +361,17 @@ overlay,tick,game,input` bisects a fault. Keep them on only for a diagnostic run
 The user play-tests: never drive the game in their session, never send it input or take screenshots there. A
 headless run is only ever in a gamescope of our own with its own prefix, in `~/.cache/re5cc-test/` (outside the
 repo): `run_slr.sh SECONDS` runs a copy of the game (`game/` holds `re5dx9.exe`, `Launcher.exe`, the `.CFG`, the
-mod's `d3d9.dll` and ini; `nativePC_MT` is a symlink to the real install) the way the user's Steam does - Steam
+mod's DLL and ini; `nativePC_MT` is a symlink to the real install) the way the user's Steam does - Steam
 Linux Runtime 4 + Proton Experimental, `SteamAppId=21690`, their launch options (below) in a `gamescope --backend
 headless`, prefix `pfx/` (its `config.ini` as theirs). `RE5CC_GS_ARGS`, `RE5CC_EXE` (`re5dx9.exe` to skip the
 launcher), `RE5CC_EXE_ARGS` change those; `RE5CC_DXVK=1` turns DXVK's log on (`game/re5dx9_d3d9.log`: every
 `ResetSwapChain`, every display mode set - Proton sets `DXVK_LOG_LEVEL=none`); `RE5CC_WINEDEBUG=+loaddll` passes a
 WINEDEBUG. `shot_run.sh SECONDS NAME...` takes screenshots of that display only (`guard.sh`'s `shot`, which refuses
 unless the headless gamescope is ours and up).
+
+The mod's DLL there is `wmvcore.dll` since 2026-12-02. `game/` still holds an earlier build's `d3d9.dll` (2026-10-29).
+Take it out before a run with the new one: under Proton's `d3d9=n` it would load, and the new one would stand aside
+for it behind a message box.
 
 **The user's launch** (Steam launch options, 2026-10-28): `__NV_DISABLE_EXPLICIT_SYNC=1 GAMESCOPE_ARGS="-w 1920 -h
 1080 -W 1600 -H 900 -r 120 --force-windows-fullscreen -S fit" ~/.local/bin/gamescope-launch %command% -windowed -w

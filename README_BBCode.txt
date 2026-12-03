@@ -26,11 +26,15 @@ This mod is open source! Check it out at [url=https://github.com/SirCabby/RE5Cab
 
 [size=5][b]Install[/b][/size]
 
-Works the same on Windows and on Linux (Proton), with no launch options. Open the game's folder (in Steam: right-click the game > Manage > Browse local files) and copy this mod's [b]d3d9.dll[/b] in beside [b]re5dx9.exe[/b].
+Works the same on Windows and on Linux (Proton), with no launch options. Open the game's folder (in Steam: right-click the game > Manage > Browse local files) and copy this mod's [b]wmvcore.dll[/b] in beside [b]re5dx9.exe[/b].
 
-If a [b]d3d9.dll[/b] is already there (another mod, such as ReShade), rename that one to [b]d3d9_orig.dll[/b] first: the mod passes the game's graphics on to it.
+Other mods keep their own files and work alongside it: ReShade's [b]d3d9.dll[/b], an ASI loader's [b]dinput8.dll[/b], a controls mod's [b]xinput1_3.dll[/b]. (Should another mod's [b]wmvcore.dll[/b] be there already, rename that one to [b]wmvcore_orig.dll[/b] first: the mod passes the game's calls on to it.)
 
-To uninstall: delete d3d9.dll (and rename d3d9_orig.dll back, if you had one).
+[b]Updating from an earlier version[/b]: earlier versions were [b]d3d9.dll[/b]. Delete that d3d9.dll, and if you had renamed another mod's d3d9.dll (such as ReShade's) to [b]d3d9_orig.dll[/b] for them, rename it back to [b]d3d9.dll[/b]. If either is left, the mod says so as the game starts.
+
+To uninstall: delete wmvcore.dll (and rename wmvcore_orig.dll back, if you had one).
+
+With Wine outside Steam (Lutris, say), if the mod does not load, set the DLL override wmvcore=n,b.
 
 It is made for the current Steam version of the game (build 11465250). On another version the mod says so in the panel and leaves the game alone.
 

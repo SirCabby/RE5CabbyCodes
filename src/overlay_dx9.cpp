@@ -1,6 +1,8 @@
-// D3D9 backend. The mod is d3d9.dll (proxy.cpp), so the game's Direct3DCreate9
-// is the mod's own (re5cc_Direct3DCreate9 below, the export d3d9.def names): it
-// calls the real one, and from the returned IDirect3D9 we hook CreateDevice
+// D3D9 backend. The game's Direct3DCreate9 is the mod's own (re5cc_Direct3DCreate9
+// below; boot.cpp's loader hook hands it to the game in place of the one Enigma
+// resolved): it calls the real one - another mod's d3d9.dll in the game's folder
+// when there is one, else the one Enigma resolved (proxy::d3d9_create9) - and
+// from the returned IDirect3D9 we hook CreateDevice
 // (slot 16). On the device: Present (17), CreateAdditionalSwapChain (13),
 // EndScene (42) and Reset (16); on its swap chains: Present (3). re5dx9.exe
 // makes the device on its main thread and presents from its render thread
@@ -472,7 +474,8 @@ IDirect3D9* adopt_d3d(IDirect3D9* d3d) {
 }
 
 IDirect3D9* create9(UINT sdk) {
-  if (!g_real_create9) g_real_create9 = reinterpret_cast<Create9Fn>(proxy::real("Direct3DCreate9"));
+  if (!g_real_create9)
+    g_real_create9 = reinterpret_cast<Create9Fn>(proxy::d3d9_create9(config::dir(), boot::resolved_create9()));
   if (!g_real_create9) return nullptr;
   IDirect3D9* d3d = g_real_create9(sdk);
   if (d3d && adopt::enabled()) return adopt_d3d(d3d);
@@ -535,7 +538,8 @@ void uninstall() {
 
 }  // namespace re5cc::overlay::dx9
 
-// The export the game calls (d3d9.def: Direct3DCreate9 = re5cc_Direct3DCreate9@4).
+// What the game calls for Direct3DCreate9 (boot.cpp's loader hook hands it over; no
+// export: the mod is wmvcore.dll).
 extern "C" IDirect3D9* WINAPI re5cc_Direct3DCreate9(UINT sdk) {
   static volatile LONG first = 0;
   if (!InterlockedExchange(&first, 1)) re5cc::boot::unpacked();

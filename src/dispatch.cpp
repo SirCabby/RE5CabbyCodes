@@ -17,7 +17,7 @@
 namespace re5cc::dispatch {
 namespace {
 
-// The process's primary thread: DllMain(PROCESS_ATTACH) runs on it (d3d9.dll
+// The process's primary thread: DllMain(PROCESS_ATTACH) runs on it (wmvcore.dll
 // is one of the exe's own imports), and so does the game's frame loop.
 DWORD g_main_thread = 0;
 constexpr int kFrameSlot = 6;  // sBioMain's frame function (sMain::vtable[6])

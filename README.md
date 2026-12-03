@@ -171,12 +171,19 @@ and what you folded in it.
 Works the same on Windows and on Linux (Proton), with no launch options.
 
 1. Open the game's folder (in Steam: right-click the game > Manage > Browse local files).
-2. Copy this mod's **d3d9.dll** in beside **re5dx9.exe**.
+2. Copy this mod's **wmvcore.dll** in beside **re5dx9.exe**.
 
-If a **d3d9.dll** is already there (another mod, such as ReShade), rename that one to **d3d9_orig.dll** first: the
-mod passes the game's graphics on to it.
+Other mods keep their own files and work alongside it: ReShade's **d3d9.dll**, an ASI loader's **dinput8.dll**, a
+controls mod's **xinput1_3.dll**. (Should another mod's **wmvcore.dll** be there already, rename that one to
+**wmvcore_orig.dll** first: the mod passes the game's calls on to it.)
 
-To uninstall: delete d3d9.dll (and rename d3d9_orig.dll back, if you had one).
+**Updating from an earlier version**: earlier versions were **d3d9.dll**. Delete that d3d9.dll, and if you had renamed
+another mod's d3d9.dll (such as ReShade's) to **d3d9_orig.dll** for them, rename it back to **d3d9.dll**. If either is
+left, the mod says so as the game starts.
+
+To uninstall: delete wmvcore.dll (and rename wmvcore_orig.dll back, if you had one).
+
+With Wine outside Steam (Lutris, say), if the mod does not load, set the DLL override `wmvcore=n,b`.
 
 It is made for the current Steam version of the game (build 11465250). On another version the mod says so in the
 panel and leaves the game alone.
@@ -249,8 +256,8 @@ Cross-compiled on Linux with mingw-w64:
 
 ```sh
 cp config.mk.example config.mk   # set GAME_DIR to your game folder
-make                             # build/d3d9.dll
-make install                     # installs the mod (keeps another d3d9.dll as d3d9_orig.dll)
+make                             # build/wmvcore.dll
+make install                     # installs the mod (and takes an earlier version's d3d9.dll away)
 make uninstall                   # removes it
 ```
 

@@ -53,11 +53,15 @@ void trace_name(HMODULE module, const char* name) {
   logf("trace: GetProcAddress(%s, %s) thread %lu", leaf ? leaf + 1 : path, name, GetCurrentThreadId());
 }
 
+// The Direct3DCreate9 the game would have had (resolved_create9).
+void* volatile g_resolved_create9 = nullptr;
+
 // What the game gets for an import of `name` that resolved to `real`: the
 // mod's own function for the few it hooks, else `real`. `via` says which way
 // Enigma asked, for the log.
 FARPROC substitute(HMODULE module, const char* name, FARPROC real, const char* via) {
   if (!std::strcmp(name, "Direct3DCreate9")) {
+    InterlockedCompareExchangePointer(const_cast<void**>(&g_resolved_create9), reinterpret_cast<void*>(real), nullptr);
     static volatile LONG logged = 0;
     if (!InterlockedExchange(&logged, 1)) {
       char path[MAX_PATH] = "?";
@@ -130,6 +134,8 @@ bool install_loader_hook() {
        static_cast<unsigned>(slot - reinterpret_cast<uintptr_t>(exe)), config::get().trace ? " - tracing names" : "");
   return true;
 }
+
+void* resolved_create9() { return g_resolved_create9; }
 
 void remove_loader_hook() {
   if (g_gpa_slot && g_orig_gpa && mem::read<uintptr_t>(g_gpa_slot) == reinterpret_cast<uintptr_t>(&hk_get_proc_address))
